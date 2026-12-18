@@ -5,26 +5,23 @@ set -eo pipefail
 PACKAGE=$(node -p "require('./package.json').name")
 VERSION=$(node -p "require('./package.json').version")
 
-npm_error_code () {
-  node -p "JSON.parse(process.argv[1]).error.code" "$1" 2> /dev/null
-}
+is_published() {
+  local output
 
-registry_has () {
-  local OUTPUT
-
-  if OUTPUT=$(npm view "$PACKAGE@$1" version --json --loglevel silent)
+  if output=$(npm view "$PACKAGE@$1" version 2>&1)
   then
-    [ -n "$OUTPUT" ]
-  elif [ "$(npm_error_code "$OUTPUT")" = E404 ]
+    return 0
+  elif [[ $output == *'code E404'* ]]
   then
     return 1
   else
-    echo "Could not look up $PACKAGE@$1: $OUTPUT" >&2
+    echo "$output" >&2
+    echo "Could not ask the registry whether $PACKAGE@$1 is published: re-run all jobs to retry." >&2
     exit 1
   fi
 }
 
-if registry_has "$VERSION"
+if is_published "$VERSION"
 then
   PUBLISHED_COMMIT=$(npm view "$PACKAGE@$VERSION" gitHead)
 
@@ -46,7 +43,7 @@ then
   exit 0
 fi
 
-if registry_has ">$VERSION"
+if is_published ">$VERSION"
 then
   COMMIT=$(git rev-parse HEAD)
   BRANCH_TIP=$(git ls-remote --exit-code origin "${GITHUB_REF:?}" | cut -f1)
